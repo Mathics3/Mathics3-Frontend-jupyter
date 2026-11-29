@@ -63,13 +63,14 @@ class Mathics3Kernel(Kernel):
         # Dictionary to store Python variables across %python invocations
         self.python_namespace = {}
         self.html_formatter = HtmlFormatter(style="default", noclasses=True)
+        self._frontend_helpers_injected = False
 
         # Inject custom CSS for left-aligned math output
         display(
             HTML(
                 """
-                /* related resource: base.css */
                 <style>
+                /* related resource: base.css */
                 /* Left-align MathML output */
                 .output_area .output_result {
                     text-align: left !important;
@@ -130,13 +131,13 @@ class Mathics3Kernel(Kernel):
                     if (this.value === "python") {
                         var cell = Jupyter.notebook.get_selected_cell();
 
-                        # Convert to standard code cell under the hood so Jupyter doesn't crash
+                        // Convert to standard code cell under the hood so Jupyter doesn't crash
                         cell.change_to_code();
 
-                        # Set a custom metadata flag so the UI remembers this is a Python cell
+                        // Set a custom metadata flag so the UI remembers this is a Python cell
                         cell.metadata.custom_lang = "python";
 
-                        # Change visual styling or add a watermark placeholder if desired
+                        // Change visual styling or add a watermark placeholder if desired
                         if (!cell.get_text().startsWith("%python")) {
                             cell.set_text("%python\\n" + cell.get_text());
                         }

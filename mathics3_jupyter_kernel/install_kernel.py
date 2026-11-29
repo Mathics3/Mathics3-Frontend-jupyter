@@ -57,6 +57,50 @@ NOTEBOOK_SOURCE_DIR: Final[str] = osp.normpath(
 )
 
 
+def configure_jupyterlab_intellisense_settings():
+    """
+    Enable automatic popup completion (`autoCompletion: true`), the live
+    signature/documentation side panel (`showDocumentationPanel: true`), and
+    automatic bracket closing (`autoClosingBrackets: true`) in JupyterLab's
+    user settings if not already customized.
+    """
+    jupyter_config_dir = os.environ.get(
+        "JUPYTER_CONFIG_DIR", osp.join(osp.expanduser("~"), ".jupyter")
+    )
+    settings_root = osp.join(jupyter_config_dir, "lab", "user-settings", "@jupyterlab")
+
+    completer_dir = osp.join(settings_root, "completer-extension")
+    completer_file = osp.join(completer_dir, "manager.jupyterlab-settings")
+    os.makedirs(completer_dir, exist_ok=True)
+    completer_cfg: Dict[str, Any] = {}
+    if osp.exists(completer_file):
+        try:
+            with open(completer_file, "r", encoding="utf-8") as f:
+                completer_cfg = json.load(f)
+        except Exception:
+            completer_cfg = {}
+    completer_cfg.setdefault("autoCompletion", True)
+    completer_cfg.setdefault("showDocumentationPanel", True)
+    with open(completer_file, "w", encoding="utf-8") as f:
+        json.dump(completer_cfg, f, indent=4)
+
+    cm_dir = osp.join(settings_root, "codemirror-extension")
+    cm_file = osp.join(cm_dir, "plugin.jupyterlab-settings")
+    os.makedirs(cm_dir, exist_ok=True)
+    cm_cfg: Dict[str, Any] = {}
+    if osp.exists(cm_file):
+        try:
+            with open(cm_file, "r", encoding="utf-8") as f:
+                cm_cfg = json.load(f)
+        except Exception:
+            cm_cfg = {}
+    default_cfg = cm_cfg.setdefault("defaultConfig", {})
+    if isinstance(default_cfg, dict):
+        default_cfg.setdefault("autoClosingBrackets", True)
+    with open(cm_file, "w", encoding="utf-8") as f:
+        json.dump(cm_cfg, f, indent=4)
+
+
 def install_my_kernel_spec(user=True, prefix=None, notebook_home: Optional[str] = None):
     """
     Creates a JSON 'kernel.json' file custom for the Mathics3 Jupyter kernel of
@@ -162,6 +206,7 @@ def main(argv=None):
     install_my_kernel_spec(
         user=args.user or True, prefix=args.prefix, notebook_home=notebook_home
     )
+    configure_jupyterlab_intellisense_settings()
     print("Installation complete.")
 
 

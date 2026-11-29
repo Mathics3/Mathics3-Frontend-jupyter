@@ -77,39 +77,70 @@ PRIORITY_SYMBOLS = {
     "N",
 }
 
+
+def _make_symbol_entry(
+    name: str,
+    summary: str,
+    signatures: List[str],
+    descriptions: List[str],
+    is_function: bool,
+    context: str,
+    url: str = "",
+) -> Dict[str, Any]:
+    primary_sig = signatures[0] if signatures else name
+    display_text = f"{primary_sig} — {summary}" if summary else primary_sig
+    kind = (
+        "magic" if context == "Magic" else ("function" if is_function else "variable")
+    )
+    return {
+        "name": name,
+        "summary": summary,
+        "signatures": signatures,
+        "primary_signature": primary_sig,
+        "display_text": display_text,
+        "descriptions": descriptions,
+        "is_function": is_function,
+        "kind": kind,
+        "context": context,
+        "url": url,
+    }
+
+
 MAGIC_ITEMS = [
-    {
-        "name": "%python",
-        "summary": "evaluates cell or statement as Python code with access to `session`",
-        "signatures": ["%python <statement>"],
-        "is_function": False,
-        "context": "Magic",
-        "url": "",
-    },
-    {
-        "name": "%py",
-        "summary": "shorthand for %python cell magic",
-        "signatures": ["%py <statement>"],
-        "is_function": False,
-        "context": "Magic",
-        "url": "",
-    },
-    {
-        "name": "%pip",
-        "summary": "runs pip package manager commands inside the kernel environment",
-        "signatures": ["%pip install <pkg>", "%pip list", "%pip show <pkg>"],
-        "is_function": False,
-        "context": "Magic",
-        "url": "",
-    },
-    {
-        "name": "%html",
-        "summary": "renders raw HTML inside the Jupyter output area",
-        "signatures": ["%html <markup>"],
-        "is_function": False,
-        "context": "Magic",
-        "url": "",
-    },
+    _make_symbol_entry(
+        name="%python",
+        summary="evaluates cell or statement as Python code with access to `session`",
+        signatures=["%python <statement>"],
+        descriptions=["Runs Python statements or expressions in the kernel namespace."],
+        is_function=False,
+        context="Magic",
+    ),
+    _make_symbol_entry(
+        name="%py",
+        summary="shorthand for %python cell magic",
+        signatures=["%py <statement>"],
+        descriptions=["Runs Python statements or expressions in the kernel namespace."],
+        is_function=False,
+        context="Magic",
+    ),
+    _make_symbol_entry(
+        name="%pip",
+        summary="runs pip package manager commands inside the kernel environment",
+        signatures=["%pip install <pkg>", "%pip list", "%pip show <pkg>"],
+        descriptions=[
+            "Executes pip commands using the active kernel Python interpreter."
+        ],
+        is_function=False,
+        context="Magic",
+    ),
+    _make_symbol_entry(
+        name="%html",
+        summary="renders raw HTML inside the Jupyter output area",
+        signatures=["%html <markup>"],
+        descriptions=["Displays HTML markup directly in the notebook output cell."],
+        is_function=False,
+        context="Magic",
+    ),
 ]
 
 _DT_PATTERN = re.compile(r"<dt>\s*'([A-Za-z$][A-Za-z0-9$]*)'\s*(\[[^\n<]*\])")
@@ -153,15 +184,15 @@ def _extract_builtin_item(
         if clean_dd:
             descriptions.append(clean_dd)
 
-    return {
-        "name": short_name,
-        "summary": summary,
-        "signatures": sigs[:6],
-        "descriptions": descriptions[:4],
-        "is_function": is_func,
-        "context": context_label,
-        "url": primary_url,
-    }
+    return _make_symbol_entry(
+        name=short_name,
+        summary=summary,
+        signatures=sigs[:6],
+        descriptions=descriptions[:4],
+        is_function=is_func,
+        context=context_label,
+        url=primary_url,
+    )
 
 
 def get_system_catalog() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
@@ -210,17 +241,14 @@ def collect_user_symbols(mathics3_engine: Any) -> List[Dict[str, Any]]:
             if short_u and short_u not in ("In", "Out") and _IDENT_RE.match(short_u):
                 is_user_fn = bool(defn.downvalues or defn.subvalues)
                 user_items.append(
-                    {
-                        "name": short_u,
-                        "summary": "user-defined symbol in Global`",
-                        "signatures": [f"{short_u}[...]" if is_user_fn else short_u],
-                        "descriptions": [
-                            "Defined in current Mathics3 notebook session."
-                        ],
-                        "is_function": is_user_fn,
-                        "context": "Global",
-                        "url": "",
-                    }
+                    _make_symbol_entry(
+                        name=short_u,
+                        summary="user-defined symbol in Global`",
+                        signatures=[f"{short_u}[...]" if is_user_fn else short_u],
+                        descriptions=["Defined in current Mathics3 notebook session."],
+                        is_function=is_user_fn,
+                        context="Global",
+                    )
                 )
     except Exception:
         pass
@@ -331,42 +359,42 @@ def compute_completions(
             key=lambda x: x["name"],
         )[:20]
     else:
-        w_low = word.lower()
-        exact_prefix: List[Dict[str, Any]] = []
-        ci_prefix: List[Dict[str, Any]] = []
-        substring_matches: List[Dict[str, Any]] = []
-        for item in pool:
+
+        def match_tier(item: Dict[str, Any]) -> int:
             name = item["name"]
-            n_low = name.lower()
             if name.startswith(word):
-                exact_prefix.append(item)
-            elif n_low.startswith(w_low):
-                ci_prefix.append(item)
-            elif len(word) >= 2 and w_low in n_low:
-                substring_matches.append(item)
+                return 0
+            if name.lower().startswith(w_low):
+                return 1
+            if len(word) >= 2 and w_low in name.lower():
+                return 2
+            return 3
 
-        def sort_key(item: Dict[str, Any]) -> Tuple[int, int, str]:
-            is_user = 0 if item["context"] == "Global" else 1
-            is_prio = 0 if item["name"] in PRIORITY_SYMBOLS else 1
-            return (is_user, is_prio, f"{len(item['name']):04d}_{item['name']}")
+        candidates = [item for item in pool if match_tier(item) < 3]
+        candidates.sort(
+            key=lambda item: (
+                match_tier(item),
+                0 if item["context"] == "Global" else 1,
+                0 if item["name"] in PRIORITY_SYMBOLS else 1,
+                len(item["name"]),
+                item["name"],
+            )
+        )
+        ranked = candidates[:40]
 
-        exact_prefix.sort(key=sort_key)
-        ci_prefix.sort(key=sort_key)
-        substring_matches.sort(key=sort_key)
-        ranked = (exact_prefix + ci_prefix + substring_matches)[:40]
+    after_token = code[end_pos:].lstrip()
+    bracket_suffix = "[" if not after_token.startswith("[") else ""
 
-    matches = [item["name"] for item in ranked]
+    def format_insertion(item: Dict[str, Any]) -> str:
+        return item["name"] + (bracket_suffix if item["is_function"] else "")
+
+    matches = [format_insertion(item) for item in ranked]
     jupyter_types = [
         {
-            "text": item["name"],
-            "type": (
-                "magic"
-                if item["context"] == "Magic"
-                else ("function" if item["is_function"] else "variable")
-            ),
-            "signature": (
-                item["signatures"][0] if item.get("signatures") else item["name"]
-            ),
+            "text": format_insertion(item),
+            "displayText": item["display_text"],
+            "type": item["kind"],
+            "signature": item["primary_signature"],
         }
         for item in ranked
     ]
@@ -394,6 +422,14 @@ def compute_inspection(
     user_map = {item["name"]: item for item in collect_user_symbols(mathics3_engine)}
 
     target_name = word if (word in sym_map or word in user_map) else None
+    if not target_name:
+        stripped_code = code[:cursor_pos].rstrip()
+        if stripped_code.endswith("["):
+            word_before_bracket, _, _ = extract_token_at_cursor(
+                stripped_code[:-1], len(stripped_code) - 1
+            )
+            if word_before_bracket in sym_map or word_before_bracket in user_map:
+                target_name = word_before_bracket
     if not target_name:
         enclosing = find_enclosing_function_call(code, cursor_pos)
         if enclosing and (enclosing in sym_map or enclosing in user_map):
