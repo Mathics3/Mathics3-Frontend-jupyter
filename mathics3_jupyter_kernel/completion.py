@@ -359,6 +359,7 @@ def compute_completions(
             key=lambda x: x["name"],
         )[:20]
     else:
+        w_low = word.lower()
 
         def match_tier(item: Dict[str, Any]) -> int:
             name = item["name"]
